@@ -1,0 +1,319 @@
+<head>
+    <title>Network Viewer</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {
+            background-color: #333333;
+        }
+        h1 {
+            color: #fff;
+            text-shadow: 4px 4px 6px black;
+        }
+        p {
+            color: #fff;
+        }
+        .vertical {
+            writing-mode: vertical-lr;
+            justify-content: flex-end;
+            transform: rotate(180deg);
+            background-color: #555;
+            padding: 10px;
+            border-radius: 10px;
+            cursor: pointer;
+            box-shadow: -2px -1px 3px black;
+        }
+        .vertical:hover {
+            box-shadow: -2px -1px 6px black;
+        }
+        .spacer {
+            padding: 0px;
+        }
+        .main {
+            background-color: #555;
+            height: 100%;
+            top: 0;
+            border-radius: 20px;
+            padding-inline: 10px;
+            box-shadow: -4px 3px 5px #222;
+            color: #fff;
+            text-shadow: 2px 2px 5px #222;
+        }
+        .widget {
+            text-align: center;
+            background-color: #555;
+            height: 150px;
+            width: 150px;
+            top: 0;
+            border-radius: 20px;
+            padding-inline: 10px;
+            box-shadow: -2px 1px 10px #222;
+            color: #fff;
+            text-shadow: 2px 2px 5px #222;
+            margin: 0;
+        }
+        .device {
+            padding: 10px;
+            box-sizing: border-box;
+            text-align: left;
+            background-color: #555;
+            width: 100%;
+            top: 0;
+            border-radius: 20px;
+            padding-inline: 10px;
+            box-shadow: -2px 1px 10px #222;
+            color: #fff;
+            text-shadow: 2px 2px 5px #222;
+            margin: 0;
+        }
+        html, body {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+        }
+        .table {
+            font-family: "Comfortaa";
+            width: 100%;
+            height: 100%;
+            border-collapse: collapse; 
+        }
+        td {
+            vertical-align: top;
+            padding: 8px;
+        }
+        .serverbar {
+            display: flex;
+            width: 100%;
+            height: 20px;
+            margin-bottom: 20px;
+            border-radius: 10px;
+            overflow: hidden;
+            text-align: center;
+        }
+        #serverup {
+            background-color:green;
+            flex-basis: 50%;
+        }
+        #serverdown {
+            background-color:rgb(154, 0, 0);
+            flex-basis: 50%;
+        }
+    </style>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@300..700&display=swap" rel="stylesheet">
+</head>
+<body class="d">
+    <table width="100%" class="table">
+        <td width="150" style="text-align: right;">
+            <h1>network viewer</h1>
+            <div style="display: inline-block;">
+            <p class="vertical" id="dashboard-button" onclick="dashboard()">dashboard</p>
+            <p class="spacer"></p>
+            <p class="vertical" id="servers-button" onclick="servers_menu()">servers</p>
+            <p class="spacer"></p>
+            <p class="vertical" id="devices-button" onclick="devices_menu()">devices</p>
+            </div>
+        </td>
+        <td>
+            <div class="main" id="viewPane" style="overflow: auto;">
+                
+            </div>
+        </td>
+    </table>
+    <script>
+        const log = console.log
+        let serverList = []
+        let serverData = {}
+        views = {
+            "dashboard": `
+            <h1 style="padding-left: 10px; padding-top: 10px;">
+                    dashboard</h1>
+                    <p style="text-align: center;">server stats</p>
+                    <div class="serverbar">
+                        <div id="serverup"></div><div id="serverdown"></div>
+                    </div>
+                    <table style="margin: auto;">
+                        <tr>
+                        <td style="height: 150px;">
+                            <div class="widget">total devices online<br><br><span id="totaldevicesonline" style="font-size: 75px;"></span></div>
+                        </td>
+                        <td style="height: 150px;">
+                            <div class="widget">total devices discovered<br><br><span id="totaldevicesdiscovered" style="font-size: 75px;"></span></div>
+                        </td>
+                    </tr>
+                    </table>`,
+            "devices": `<h1 style="padding-left: 10px; padding-top: 10px;">
+                    devices</h1>
+                    <div id="devicecontainer">
+                    </div>`,
+            "servers": `<h1 style="padding-left: 10px; padding-top: 10px;">
+                    servers</h1>
+                    <div id="devicecontainer">
+                    </div>`
+        };
+
+        async function renameServer(ip){
+            const name = prompt(`¦ ░▒▓ network viewer\n¦ ⟫ Enter a new name for ${ip}:`)
+            if (!["nameField", "secondary_name", "unmark", "status", "IP_ADDR"].includes(name)){
+                if (!name){return;}
+                await fetch(`/api/set_name/${ip}/${name}`)
+                await getLatestInfo()
+                if (window.location.hash === "#d"){
+                    await setView("devices");
+                    await devices_menu()
+                } else {
+                    await setView("servers");
+                    await servers_menu()
+                }
+            } else {
+                alert(`¦ ░▒▓ network viewer\n¦ ⟫ "${(()=>{if(name){return name;}return"";})()}" is not a valid name!`)
+            }
+        }
+
+        function addDevice(name, secondary_name, server, status, ip){
+            const deviceTemplate = `<div class="device">
+                            <div style="display: flex;justify-content: space-between;align-items: center;"><span style="font-size: large; font-weight: 1000;">nameField</span>
+                                <p style="cursor: pointer;" onclick="renameServer('IP_ADDR')">rename</p></div>
+                            <br><div style="display: flex;justify-content: space-between;align-items: center;">
+                            <span style="font-size: small; font-weight: 100;">secondary_name</span><p style="cursor: pointer;" onclick="toggleMarkServer('IP_ADDR')">unmarkmark as server</p></div>
+                            <p style="text-align: center;font-size: large;">status</p>
+                        </div>`
+            const templateFilled = deviceTemplate
+            .replace("nameField", name)
+            .replace("secondary_name", secondary_name)
+            .replace("unmark",( () => {if(server){return"un";}return"";})())
+            .replace("status", status)
+            .replace("IP_ADDR", ip)
+            .replace("IP_ADDR", ip)
+            const svp = document.getElementById("devicecontainer");
+            svp.innerHTML+=templateFilled;
+        }
+        function getOnlineServers(){
+            if (serverList.length == 0){return 0;}
+            let onlineServers = 0;
+            for (const cur of serverList){
+                if (Object.keys(serverData).includes(cur)){if (["online", "active", "up"].includes(serverData[cur].status)){
+                    onlineServers++;
+                }
+            }}
+            return onlineServers;
+        }
+        function getOnlineComputers(){
+            if (Object.keys(serverData).length == 0){ return 0; }
+            let onlineComputers = 0;
+            for (const cur in serverData){
+                if (serverData.hasOwnProperty(cur)){
+                    const value = serverData[cur];
+                    if (["up", "online", "active"].includes(value.status)){
+                        onlineComputers++;
+                    }
+            }}
+            return onlineComputers;
+        }
+        function setBar(son, total, allOn, all){
+            const on = document.getElementById("serverup");
+            const off = document.getElementById("serverdown");
+            const pc = son / total * 100;
+            on.style.flexBasis = `${pc}%`;
+            off.style.flexBasis = `${100 - pc}%`;
+            if (pc >= 10) {
+            on.innerHTML = `${son} online`;
+            }
+            if (pc <= 90){
+            off.innerHTML = `${total - son} offline`;
+            }
+            const tds = document.getElementById("totaldevicesonline");
+            tds.innerHTML = allOn;
+            const alldevicesdiscovered = document.getElementById("totaldevicesdiscovered");
+            alldevicesdiscovered.innerHTML = all;
+        }
+        function setView(data){
+            const view = document.getElementById("viewPane");
+            if (Object.keys(serverData).length === 0){
+                view.innerHTML = "The server has not collected any data yet. It may take up to 5 minutes to collect any data."
+            } else {
+                view.innerHTML = views[data];
+            }
+        }
+        function setHash(name){
+            window.location.hash = name;
+        }
+        async function toggleMarkServer(ip){
+            await fetch(`/api/toggle_server/${ip}`);
+            await getLatestInfo()
+                if (window.location.hash === "#d"){
+                    await setView("devices");
+                    await devices_menu()
+                } else {
+                    await setView("servers");
+                    await servers_menu()
+                }
+        }
+        async function dashboard(){
+            setHash("")
+            await getLatestInfo()
+            await setView("dashboard");
+            await setBar(getOnlineServers(), serverList.length, getOnlineComputers(), Object.keys(serverData).length);
+        }
+        async function devices_menu(){
+            setHash("d")
+            await getLatestInfo()
+            await setView("devices")
+            
+            for (const cur in serverData){
+                const device = serverData[cur];
+                addDevice(
+                    device.name,
+                    (() => {
+                        if("secondary_name" in device.meta){
+                            return device.meta.secondary_name;
+                        }return ""
+                    })(),
+                    (() => {
+                        if (serverList.includes(cur)){
+                            return true;
+                        }return false;
+                    })(),
+                    device.status,
+                    cur);
+                    
+            }
+        }
+        async function servers_menu(){
+            setHash("s")
+            await getLatestInfo()
+            await setView("servers")
+            
+            for (const cur of serverList){
+                const device = serverData[cur];
+                addDevice(
+                    device.name,
+                    (() => {
+                        if("secondary_name" in device.meta){
+                            return device.meta.secondary_name;
+                        }return ""
+                    })(),
+                    true,
+                    device.status,
+                    cur);
+                    
+            }
+        }
+        async function getLatestInfo(){
+            const response = await fetch("/api/scan.json");
+            const newData = await response.json();
+            serverData = newData;
+            const slresponse = await fetch("/api/serverlist.json");
+            const slnewData = await slresponse.json();
+            serverList = slnewData;
+        }
+        document.addEventListener("DOMContentLoaded",(()=>{
+            switch(window.location.hash){
+                case "#s": servers_menu(); return;
+                case "#d": devices_menu(); return;
+                case "": dashboard(); return;
+                default: return;
+            }
+        }))
+    </script>
+</body>
